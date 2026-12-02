@@ -16,10 +16,14 @@
 
 package org.springframework.beans;
 
+import java.util.List;
+
 import org.junit.Test;
 
 import org.springframework.tests.sample.beans.TestBean;
+import org.springframework.util.AutoPopulatingList;
 
+import static org.hamcrest.Matchers.*;
 import static org.junit.Assert.*;
 
 /**
@@ -47,6 +51,67 @@ public class DirectFieldAccessorTests extends AbstractPropertyAccessorTests {
 
 		DirectFieldAccessor dfa = createAccessor(target);
 		assertEquals(StringBuilder.class, dfa.getPropertyType("name"));
+	}
+
+	@Test
+	public void setPropertyValueAutoPopulatingRawListWithinLimitForNestedPath() {
+		RawListHolder target = new RawListHolder();
+		DirectFieldAccessor dfa = createAccessor(target);
+		dfa.setAutoGrowNestedPaths(true);
+		dfa.setPropertyValue("items[1].name", "test");
+		assertEquals(2, target.items.size());
+		assertThat(target.items.get(1), instanceOf(TestBean.class));
+		assertEquals("test", ((TestBean) target.items.get(1)).getName());
+	}
+
+	@Test
+	public void setPropertyValueAutoPopulatingRawListWithinDefaultLimitForNestedPath() {
+		RawListHolder target = new RawListHolder();
+		DirectFieldAccessor dfa = createAccessor(target);
+		dfa.setAutoGrowNestedPaths(true);
+		dfa.setPropertyValue("items[255].name", "test");
+		assertEquals(256, target.items.size());
+		assertThat(target.items.get(255), instanceOf(TestBean.class));
+		assertEquals("test", ((TestBean) target.items.get(255)).getName());
+	}
+
+	@Test
+	public void setPropertyValueAutoPopulatingRawListFailsAgainstDefaultLimit256ForNestedPath() {
+		RawListHolder target = new RawListHolder();
+		DirectFieldAccessor dfa = createAccessor(target);
+		dfa.setAutoGrowNestedPaths(true);
+		try {
+			dfa.setPropertyValue("items[256].name", "test");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+			assertThat(ex.getMessage(), containsString("Cannot get element with index 256 from List of size 0"));
+		}
+		assertTrue(target.items.isEmpty());
+	}
+
+	@Test
+	public void setPropertyValueAutoPopulatingRawListFailsAgainstDefaultLimitForNestedPath() {
+		RawListHolder target = new RawListHolder();
+		DirectFieldAccessor dfa = createAccessor(target);
+		dfa.setAutoGrowNestedPaths(true);
+		try {
+			dfa.setPropertyValue("items[2000000000].name", "test");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+			assertThat(ex.getMessage(), containsString("Cannot get element with index 2000000000 from List of size 0"));
+		}
+		assertTrue(target.items.isEmpty());
+	}
+
+
+	@SuppressWarnings("rawtypes")
+	private static class RawListHolder {
+
+		private List items = new AutoPopulatingList<TestBean>(TestBean.class);
 	}
 
 }

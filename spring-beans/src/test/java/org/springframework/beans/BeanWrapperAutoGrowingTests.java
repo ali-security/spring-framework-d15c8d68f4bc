@@ -16,11 +16,14 @@
 
 package org.springframework.beans;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.Before;
 import org.junit.Test;
+
+import org.springframework.util.AutoPopulatingList;
 
 import static org.hamcrest.Matchers.*;
 import static org.junit.Assert.*;
@@ -130,8 +133,158 @@ public class BeanWrapperAutoGrowingTests {
 		}
 		catch (InvalidPropertyException ex) {
 			// expected
-			assertTrue(ex.getRootCause() instanceof IndexOutOfBoundsException);
+			assertThat(ex.getMessage(), containsString("Invalid property 'list[4]'"));
+			assertThat(ex.getMessage(), containsString("Cannot get element with index 4 from List of size 0"));
 		}
+	}
+
+	@Test
+	public void getPropertyValueSelfPopulatingListWorksWithinLimit() {
+		bean.setList(new SelfPopulatingList());
+		assertThat(wrapper.getPropertyValue("list[2]"), instanceOf(Bean.class));
+		assertEquals(3, bean.getList().size());
+		for (Bean entry : bean.getList()) {
+			assertThat(entry, instanceOf(Bean.class));
+		}
+	}
+
+	@Test
+	public void getPropertyValueSelfPopulatingListFailsAgainstLimit() {
+		bean.setList(new SelfPopulatingList());
+		wrapper.setAutoGrowCollectionLimit(2);
+		try {
+			wrapper.getPropertyValue("list[4]");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+			assertThat(ex.getMessage(), containsString("Cannot get element with index 4 from List of size 0"));
+			assertEquals(0, bean.getList().size());
+		}
+	}
+
+	@Test
+	public void setPropertyValueSelfPopulatingListFailsAgainstLimitForNestedPath() {
+		bean.setList(new SelfPopulatingList());
+		wrapper.setAutoGrowCollectionLimit(2);
+		try {
+			wrapper.setPropertyValue("list[4].prop", "test");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+			assertEquals(0, bean.getList().size());
+		}
+	}
+
+	@Test  // gh-37634
+	public void getPropertyValueSelfPopulatingRawListWorksWithinLimit() {
+		bean.setRawList(new SelfPopulatingList());
+		wrapper.setAutoGrowCollectionLimit(3);
+		assertThat(wrapper.getPropertyValue("rawList[2]"), instanceOf(Bean.class));
+		List<?> list = bean.getRawList();
+		assertEquals(3, list.size());
+		for (Object entry : list) {
+			assertThat(entry, instanceOf(Bean.class));
+		}
+	}
+
+	@Test  // gh-37634
+	public void getPropertyValueSelfPopulatingRawListFailsWithoutAutoGrow() {
+		bean.setRawList(new SelfPopulatingList());
+		wrapper.setAutoGrowNestedPaths(false);
+		try {
+			wrapper.getPropertyValue("rawList[2]");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+			assertThat(ex.getMessage(), containsString("Cannot get element with index 2 from List of size 0"));
+		}
+		List<?> list = bean.getRawList();
+		assertTrue(list.isEmpty());
+	}
+
+	@Test  // gh-37634
+	public void getPropertyValueSelfPopulatingRawListFailsAgainstLimit() {
+		bean.setRawList(new SelfPopulatingList());
+		wrapper.setAutoGrowCollectionLimit(2);
+		try {
+			wrapper.getPropertyValue("rawList[4]");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+			assertThat(ex.getMessage(), containsString("Cannot get element with index 4 from List of size 0"));
+		}
+		List<?> list = bean.getRawList();
+		assertTrue(list.isEmpty());
+	}
+
+	@Test
+	public void getPropertyValueSelfPopulatingRawListWorksWithinDefaultLimit() {
+		bean.setRawList(new SelfPopulatingList());
+		assertThat(wrapper.getPropertyValue("rawList[255]"), instanceOf(Bean.class));
+		List<?> list = bean.getRawList();
+		assertEquals(256, list.size());
+		for (Object entry : list) {
+			assertThat(entry, instanceOf(Bean.class));
+		}
+	}
+
+	@Test
+	public void getPropertyValueSelfPopulatingRawListFailsAgainstDefaultLimit256() {
+		bean.setRawList(new SelfPopulatingList());
+		try {
+			wrapper.getPropertyValue("rawList[256]");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+			assertThat(ex.getMessage(), containsString("Cannot get element with index 256 from List of size 0"));
+		}
+		List<?> list = bean.getRawList();
+		assertTrue(list.isEmpty());
+	}
+
+	@Test
+	public void getPropertyValueSelfPopulatingRawListFailsAgainstDefaultLimit() {
+		bean.setRawList(new SelfPopulatingList());
+		try {
+			wrapper.getPropertyValue("rawList[2000000000]");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+			assertThat(ex.getMessage(), containsString("Cannot get element with index 2000000000 from List of size 0"));
+		}
+		List<?> list = bean.getRawList();
+		assertTrue(list.isEmpty());
+	}
+
+	@Test
+	public void setPropertyValueAutoPopulatingRawListFailsAgainstDefaultLimitForNestedPath() {
+		bean.setRawList(new AutoPopulatingList<Bean>(Bean.class));
+		try {
+			wrapper.setPropertyValue("rawList[2000000000].prop", "test");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+			assertThat(ex.getMessage(), containsString("Cannot get element with index 2000000000 from List of size 0"));
+		}
+		List<?> list = bean.getRawList();
+		assertTrue(list.isEmpty());
+	}
+
+	@Test  // gh-37634
+	public void setPropertyValueAutoPopulatingRawListForNestedPath() {
+		bean.setRawList(new AutoPopulatingList<Bean>(Bean.class));
+		wrapper.setPropertyValue("rawList[1].prop", "test");
+		List<?> list = bean.getRawList();
+		assertEquals(2, list.size());
+		assertThat(list.get(1), instanceOf(Bean.class));
+		assertEquals("test", ((Bean) list.get(1)).getProp());
 	}
 
 	@Test
@@ -142,8 +295,8 @@ public class BeanWrapperAutoGrowingTests {
 	}
 
 	@Test(expected = InvalidPropertyException.class)
-	public void getPropertyValueAutoGrowListNotParameterized() {
-		wrapper.getPropertyValue("listNotParameterized[0]");
+	public void getPropertyValueAutoGrowRawList() {
+		wrapper.getPropertyValue("rawList[0]");
 	}
 
 	@Test
@@ -175,7 +328,7 @@ public class BeanWrapperAutoGrowingTests {
 
 		private List<List<Bean>> multiList;
 
-		private List listNotParameterized;
+		private List rawList;
 
 		private Map<String, Bean> map;
 
@@ -235,12 +388,12 @@ public class BeanWrapperAutoGrowingTests {
 			this.nestedNoConstructor = nestedNoConstructor;
 		}
 
-		public List getListNotParameterized() {
-			return listNotParameterized;
+		public List getRawList() {
+			return rawList;
 		}
 
-		public void setListNotParameterized(List listNotParameterized) {
-			this.listNotParameterized = listNotParameterized;
+		public void setRawList(List rawList) {
+			this.rawList = rawList;
 		}
 
 		public Map<String, Bean> getMap() {
@@ -256,6 +409,27 @@ public class BeanWrapperAutoGrowingTests {
 	public static class NestedNoDefaultConstructor {
 
 		private NestedNoDefaultConstructor() {
+		}
+	}
+
+
+	/**
+	 * A {@link List} implementation that creates elements on demand in {@link #get(int)}
+	 * instead of throwing {@link IndexOutOfBoundsException} for out-of-range indexes.
+	 *
+	 * <p>Used to verify that {@link BeanWrapperImpl} delegates to {@link List#get(int)}
+	 * for out-of-bounds indexes only if auto-growing is enabled and the index is
+	 * within the configured auto-grow limit.
+	 */
+	@SuppressWarnings("serial")
+	private static class SelfPopulatingList extends ArrayList<Bean> {
+
+		@Override
+		public Bean get(int index) {
+			while (size() <= index) {
+				add(new Bean());
+			}
+			return super.get(index);
 		}
 	}
 
