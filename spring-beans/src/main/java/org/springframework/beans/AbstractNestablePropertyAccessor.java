@@ -816,6 +816,10 @@ public abstract class AbstractNestablePropertyAccessor extends AbstractPropertyA
 	 */
 	@SuppressWarnings("unchecked")  // avoid nested generic
 	protected AbstractNestablePropertyAccessor getPropertyAccessorForPropertyPath(String propertyPath) {
+		if (PropertyAccessorUtils.hasUnbalancedBrackets(propertyPath)) {
+			throw new NotReadablePropertyException(getRootClass(), this.nestedPath + propertyPath,
+					"Property path '" + propertyPath + "' contains unbalanced brackets");
+		}
 		int pos = PropertyAccessorUtils.getFirstNestedPropertySeparatorIndex(propertyPath);
 		// Handle nested properties recursively.
 		if (pos > -1) {
@@ -943,10 +947,11 @@ public abstract class AbstractNestablePropertyAccessor extends AbstractPropertyA
 		String actualName = null;
 		List<String> keys = new ArrayList<String>(2);
 		int searchIndex = 0;
+		int consumedIndex = 0;
 		while (searchIndex != -1) {
 			int keyStart = propertyName.indexOf(PROPERTY_KEY_PREFIX, searchIndex);
 			searchIndex = -1;
-			if (keyStart != -1) {
+			if (keyStart != -1 && (actualName == null || keyStart == consumedIndex)) {
 				int keyEnd = propertyName.indexOf(PROPERTY_KEY_SUFFIX, keyStart + PROPERTY_KEY_PREFIX.length());
 				if (keyEnd != -1) {
 					if (actualName == null) {
@@ -957,9 +962,14 @@ public abstract class AbstractNestablePropertyAccessor extends AbstractPropertyA
 						key = key.substring(1, key.length() - 1);
 					}
 					keys.add(key);
-					searchIndex = keyEnd + PROPERTY_KEY_SUFFIX.length();
+					consumedIndex = keyEnd + PROPERTY_KEY_SUFFIX.length();
+					searchIndex = consumedIndex;
 				}
 			}
+		}
+		if (actualName != null && consumedIndex != propertyName.length()) {
+			throw new InvalidPropertyException(getRootClass(), this.nestedPath + propertyName,
+					"Invalid property key in path '" + propertyName + "'");
 		}
 		tokens.actualName = (actualName != null ? actualName : propertyName);
 		tokens.canonicalName = tokens.actualName;

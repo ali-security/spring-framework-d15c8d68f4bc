@@ -732,6 +732,44 @@ public class DataBinderTests {
 		assertTrue(ObjectUtils.containsElement(disallowedFields, "someMap[key4]"));
 	}
 
+	@Test  // CVE-2026-59374
+	public void testBindingWithDisallowedNestedFieldAndUnbalancedBrackets() throws Exception {
+		TestBean rod = new TestBean();
+		TestBean spouse = new TestBean();
+		spouse.setName("Kerry");
+		rod.setSpouse(spouse);
+		DataBinder binder = new DataBinder(rod);
+		binder.setDisallowedFields("spouse.name");
+
+		String[] fields = {"spouse.[.name", "spouse.].name", "spouse.[[.name",
+				"spouse.]].name", "spouse.][.name", "spouse.[X.name", "spouse.X[.name"};
+		for (String field : fields) {
+			MutablePropertyValues pvs = new MutablePropertyValues();
+			pvs.add(field, "Mallory");
+			binder.bind(pvs);
+			assertEquals("did not change spouse name via '" + field + "'", "Kerry", spouse.getName());
+		}
+		binder.close();
+	}
+
+	@Test  // CVE-2026-59374
+	public void testBindingWithDisallowedMapFieldAndMissingSeparator() throws Exception {
+		TestBean rod = new TestBean();
+		DataBinder binder = new DataBinder(rod);
+		binder.setDisallowedFields("someMap[key1]");
+
+		MutablePropertyValues pvs = new MutablePropertyValues();
+		pvs.add("someMap[key1]x", "value1");
+		try {
+			binder.bind(pvs);
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+		}
+		assertNull(rod.getSomeMap().get("key1"));
+	}
+
 	/**
 	 * Tests for required field, both null, non-existing and empty strings.
 	 */

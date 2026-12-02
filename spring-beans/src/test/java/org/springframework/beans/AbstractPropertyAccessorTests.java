@@ -293,6 +293,24 @@ public abstract class AbstractPropertyAccessorTests {
 		accessor.getPropertyValue("address.bar");
 	}
 
+	@Test  // gh-36999
+	public void getNestedPropertyWithUnbalancedBracket() {
+		String[] propertyPaths = {"address.[.city", "address.].city", "address.[[.city",
+				"address.]].city", "address.][.city", "address.[X.city", "address.X[.city"};
+		for (String propertyPath : propertyPaths) {
+			Person target = createPerson("John", "London", "UK");
+			AbstractPropertyAccessor accessor = createAccessor(target);
+
+			try {
+				accessor.getPropertyValue(propertyPath);
+				fail("Should have thrown NotReadablePropertyException for '" + propertyPath + "'");
+			}
+			catch (NotReadablePropertyException ex) {
+				assertTrue(ex.getMessage(), ex.getMessage().endsWith("contains unbalanced brackets"));
+			}
+		}
+	}
+
 	@Test
 	public void setSimpleProperty() {
 		Simple target = new Simple("John", 2);
@@ -1567,6 +1585,28 @@ public abstract class AbstractPropertyAccessorTests {
 		accessor.setPropertyValue("address.bar", "value");
 	}
 
+	@Test  // gh-36999
+	public void setNestedPropertyWithUnbalancedBracket() {
+		String[] propertyPaths = {"address.[.city", "address.].city", "address.[[.city",
+				"address.]].city", "address.][.city", "address.[X.city", "address.X[.city"};
+		for (String propertyPath : propertyPaths) {
+			Person target = createPerson("John", "Paris", "FR");
+			AbstractPropertyAccessor accessor = createAccessor(target);
+
+			try {
+				accessor.setPropertyValue(propertyPath, "Zürich");
+				fail("Should have thrown NotWritablePropertyException for '" + propertyPath + "'");
+			}
+			catch (NotWritablePropertyException ex) {
+				assertTrue(ex.getMessage(), ex.getMessage().contains("does not exist"));
+				assertTrue(ex.getCause() instanceof NotReadablePropertyException);
+				assertTrue(ex.getCause().getMessage(),
+						ex.getCause().getMessage().endsWith("contains unbalanced brackets"));
+			}
+			assertEquals("Paris", target.getAddress().getCity());
+		}
+	}
+
 	@Test
 	public void setPropertyValuesIgnoresInvalidNestedOnRequest() {
 		ITestBean target = new TestBean();
@@ -1648,6 +1688,28 @@ public abstract class AbstractPropertyAccessorTests {
 		assertEquals("name0", accessor.getPropertyValue("map['key.3'].name"));
 		assertEquals("nameA", accessor.getPropertyValue("map[key4][0].name"));
 		assertEquals("nameB", accessor.getPropertyValue("map[key4][1].name"));
+	}
+
+	@Test
+	public void indexedPropertyWithMissingSeparatorIsRejected() {
+		IndexedTestBean target = new IndexedTestBean();
+		AbstractPropertyAccessor accessor = createAccessor(target);
+		Object originalMapEntry = target.getMap().get("key1");
+		try {
+			accessor.getPropertyValue("array[0]name");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+		}
+		try {
+			accessor.setPropertyValue("map[key1]name", "value");
+			fail("Should have thrown InvalidPropertyException");
+		}
+		catch (InvalidPropertyException ex) {
+			// expected
+		}
+		assertSame(originalMapEntry, target.getMap().get("key1"));
 	}
 
 	@Test

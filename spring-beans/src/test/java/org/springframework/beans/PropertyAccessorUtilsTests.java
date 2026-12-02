@@ -41,6 +41,32 @@ public final class PropertyAccessorUtilsTests {
 		assertEquals("map[key1].name", PropertyAccessorUtils.canonicalPropertyName("map[\"key1\"].name"));
 	}
 
+	@Test  // gh-36999
+	public void testHasUnbalancedBrackets() {
+		assertFalse(PropertyAccessorUtils.hasUnbalancedBrackets("property"));
+		assertFalse(PropertyAccessorUtils.hasUnbalancedBrackets("array[]"));
+		assertFalse(PropertyAccessorUtils.hasUnbalancedBrackets("array[0]"));
+		assertFalse(PropertyAccessorUtils.hasUnbalancedBrackets("map[key1]"));
+		assertFalse(PropertyAccessorUtils.hasUnbalancedBrackets("map[key1][key2]"));
+		assertFalse(PropertyAccessorUtils.hasUnbalancedBrackets("map[key1].name"));
+		assertFalse(PropertyAccessorUtils.hasUnbalancedBrackets("map['key[0]'].name"));
+
+		// A lone '[' or ']' anywhere in the path is unbalanced.
+		assertTrue(PropertyAccessorUtils.hasUnbalancedBrackets("map.[.name"));
+		assertTrue(PropertyAccessorUtils.hasUnbalancedBrackets("map.].name"));
+		assertTrue(PropertyAccessorUtils.hasUnbalancedBrackets("map.[X.name"));
+		assertTrue(PropertyAccessorUtils.hasUnbalancedBrackets("map.X[.name"));
+		assertTrue(PropertyAccessorUtils.hasUnbalancedBrackets("[map"));
+		assertTrue(PropertyAccessorUtils.hasUnbalancedBrackets("map]"));
+
+		// Multiple stray brackets are unbalanced.
+		assertTrue(PropertyAccessorUtils.hasUnbalancedBrackets("map.[[.name"));
+		assertTrue(PropertyAccessorUtils.hasUnbalancedBrackets("map.]].name"));
+
+		// A ']' before any preceding '[' is unbalanced even if a '[' follows later.
+		assertTrue(PropertyAccessorUtils.hasUnbalancedBrackets("map.][.name"));
+	}
+
 	@Test
 	public void testCanonicalPropertyNames() {
 		String[] original =
