@@ -20,6 +20,8 @@ import java.beans.BeanInfo;
 import java.beans.IntrospectionException;
 import java.beans.Introspector;
 import java.beans.PropertyDescriptor;
+import java.io.Closeable;
+import java.net.URL;
 import java.security.ProtectionDomain;
 import java.util.Collections;
 import java.util.Iterator;
@@ -102,6 +104,24 @@ public class CachedIntrospectionResults {
 			BeanInfoFactory.class, CachedIntrospectionResults.class.getClassLoader());
 
 	private static final Log logger = LogFactory.getLog(CachedIntrospectionResults.class);
+
+	/**
+	 * {@code java.lang.AutoCloseable} on Java 7+, falling back to
+	 * {@code java.io.Closeable} on Java 6.
+	 */
+	private static final Class<?> closeableInterface;
+
+	static {
+		Class<?> closeableType;
+		try {
+			closeableType = ClassUtils.forName("java.lang.AutoCloseable",
+					CachedIntrospectionResults.class.getClassLoader());
+		}
+		catch (ClassNotFoundException ex) {
+			closeableType = Closeable.class;
+		}
+		closeableInterface = closeableType;
+	}
 
 	/**
 	 * Set of ClassLoaders that this CachedIntrospectionResults class will always
@@ -294,10 +314,12 @@ public class CachedIntrospectionResults {
 					// Only allow all name variants of Class properties
 					continue;
 				}
-				if (pd.getWriteMethod() == null && pd.getPropertyType() != null &&
-						(ClassLoader.class.isAssignableFrom(pd.getPropertyType()) ||
-								ProtectionDomain.class.isAssignableFrom(pd.getPropertyType()))) {
-					// Ignore ClassLoader and ProtectionDomain read-only properties - no need to bind to those
+				if (URL.class == beanClass && "content".equals(pd.getName())) {
+					// Only allow URL attribute introspection, not content resolution
+					continue;
+				}
+				if (pd.getWriteMethod() == null && isInvalidReadOnlyPropertyType(pd.getPropertyType(), beanClass)) {
+					// Ignore read-only properties such as ClassLoader - no need to bind to those
 					continue;
 				}
 				if (logger.isTraceEnabled()) {
@@ -315,6 +337,13 @@ public class CachedIntrospectionResults {
 		catch (IntrospectionException ex) {
 			throw new FatalBeanException("Failed to obtain BeanInfo for class [" + beanClass.getName() + "]", ex);
 		}
+	}
+
+	private boolean isInvalidReadOnlyPropertyType(Class<?> returnType, Class<?> beanClass) {
+		return (returnType != null && (ClassLoader.class.isAssignableFrom(returnType) ||
+				ProtectionDomain.class.isAssignableFrom(returnType) ||
+				(closeableInterface.isAssignableFrom(returnType) &&
+						!closeableInterface.isAssignableFrom(beanClass))));
 	}
 
 	BeanInfo getBeanInfo() {
