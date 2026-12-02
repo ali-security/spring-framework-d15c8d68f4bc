@@ -1,5 +1,5 @@
 /*
- * Copyright 2002-2015 the original author or authors.
+ * Copyright 2002-2022 the original author or authors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,12 +16,15 @@
 
 package org.springframework.beans;
 
+import java.security.ProtectionDomain;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
 
 import org.junit.Test;
 
+import org.springframework.core.OverridingClassLoader;
+import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.tests.sample.beans.TestBean;
 
 import static org.junit.Assert.*;
@@ -144,6 +147,102 @@ public final class BeanWrapperTests extends AbstractPropertyAccessorTests {
 	}
 
 	@Test
+	public void propertyDescriptors() {
+		TestBean target = new TestBean();
+		target.setSpouse(new TestBean());
+		BeanWrapper accessor = createAccessor(target);
+		accessor.setPropertyValue("name", "a");
+		accessor.setPropertyValue("spouse.name", "b");
+
+		assertEquals("a", target.getName());
+		assertEquals("b", target.getSpouse().getName());
+		assertEquals("a", accessor.getPropertyValue("name"));
+		assertEquals("b", accessor.getPropertyValue("spouse.name"));
+		assertEquals(String.class, accessor.getPropertyDescriptor("name").getPropertyType());
+		assertEquals(String.class, accessor.getPropertyType("spouse.name"));
+
+		assertFalse(accessor.isReadableProperty("class.package"));
+		assertFalse(accessor.isReadableProperty("class.module"));
+		assertFalse(accessor.isReadableProperty("class.classLoader"));
+		assertTrue(accessor.isReadableProperty("class.name"));
+		assertTrue(accessor.isReadableProperty("class.simpleName"));
+		assertEquals(TestBean.class.getName(), accessor.getPropertyValue("class.name"));
+		assertEquals(TestBean.class.getSimpleName(), accessor.getPropertyValue("class.simpleName"));
+		assertEquals(String.class, accessor.getPropertyType("class.name"));
+		assertEquals(String.class, accessor.getPropertyType("class.simpleName"));
+
+		accessor = createAccessor(new DefaultResourceLoader());
+
+		assertFalse(accessor.isReadableProperty("class.package"));
+		assertFalse(accessor.isReadableProperty("class.module"));
+		assertFalse(accessor.isReadableProperty("class.classLoader"));
+		assertTrue(accessor.isReadableProperty("classLoader"));
+		assertTrue(accessor.isWritableProperty("classLoader"));
+		OverridingClassLoader ocl = new OverridingClassLoader(getClass().getClassLoader());
+		accessor.setPropertyValue("classLoader", ocl);
+		assertSame(ocl, accessor.getPropertyValue("classLoader"));
+	}
+
+	@Test
+	public void readOnlyClassLoaderAndProtectionDomainPropertiesNotExposed() {
+		ClassLoaderHolder target = new ClassLoaderHolder();
+		BeanWrapper accessor = createAccessor(target);
+
+		assertTrue(accessor.isReadableProperty("name"));
+		assertEquals("holder", accessor.getPropertyValue("name"));
+		assertEquals(String.class, accessor.getPropertyType("name"));
+
+		assertFalse(accessor.isReadableProperty("classLoader"));
+		assertFalse(accessor.isReadableProperty("classLoader.marker"));
+		assertFalse(accessor.isWritableProperty("classLoader.marker"));
+		assertFalse(accessor.isReadableProperty("protectionDomain"));
+		assertFalse(accessor.isReadableProperty("protectionDomain.classLoader"));
+
+		// Class-typed properties only expose the name variants of the Class object
+		assertTrue(accessor.isReadableProperty("type.name"));
+		assertTrue(accessor.isReadableProperty("type.simpleName"));
+		assertEquals(TestBean.class.getName(), accessor.getPropertyValue("type.name"));
+		assertFalse(accessor.isReadableProperty("type.classLoader"));
+		assertFalse(accessor.isReadableProperty("type.protectionDomain"));
+		assertFalse(accessor.isReadableProperty("type.package"));
+		assertFalse(accessor.isReadableProperty("class.package"));
+		assertFalse(accessor.isReadableProperty("class.protectionDomain"));
+	}
+
+	@Test
+	public void classLoaderManipulationThroughPropertyPathsRejected() {
+		ClassLoaderHolder target = new ClassLoaderHolder();
+		BeanWrapper accessor = createAccessor(target);
+
+		try {
+			// CVE-2022-22965 payload shape: Class.getModule().getClassLoader() on JDK 9+
+			accessor.setPropertyValue("class.module.classLoader.resources.context.parent.pipeline.first.pattern", "x");
+			fail("Should have thrown NotWritablePropertyException");
+		}
+		catch (NotWritablePropertyException ex) {
+			// expected
+		}
+		try {
+			accessor.setPropertyValue("classLoader.marker", "pwned");
+			fail("Should have thrown NotWritablePropertyException");
+		}
+		catch (NotWritablePropertyException ex) {
+			// expected
+		}
+		assertNull(target.getClassLoader().getMarker());
+
+		// Lenient binding (as performed by a DataBinder ignoring unknown fields)
+		// must skip these paths instead of reaching into the ClassLoader
+		MutablePropertyValues pvs = new MutablePropertyValues();
+		pvs.add("class.module.classLoader.defaultAssertionStatus", "true");
+		pvs.add("class.package.name", "x");
+		pvs.add("classLoader.marker", "pwned");
+		pvs.add("protectionDomain.classLoader.marker", "pwned");
+		accessor.setPropertyValues(pvs, true);
+		assertNull(target.getClassLoader().getMarker());
+	}
+
+	@Test
 	public void getPropertyWithOptional() {
 		GetterWithOptional target = new GetterWithOptional();
 		TestBean tb = new TestBean("x");
@@ -245,6 +344,46 @@ public final class BeanWrapperTests extends AbstractPropertyAccessorTests {
 
 		public Integer getObject() {
 			return (this.value != null ? this.value.length() : null);
+		}
+	}
+
+
+	public static class ClassLoaderHolder {
+
+		private final RecordingClassLoader classLoader = new RecordingClassLoader(getClass().getClassLoader());
+
+		public String getName() {
+			return "holder";
+		}
+
+		public Class<?> getType() {
+			return TestBean.class;
+		}
+
+		public RecordingClassLoader getClassLoader() {
+			return this.classLoader;
+		}
+
+		public ProtectionDomain getProtectionDomain() {
+			return getClass().getProtectionDomain();
+		}
+	}
+
+
+	public static class RecordingClassLoader extends ClassLoader {
+
+		private String marker;
+
+		public RecordingClassLoader(ClassLoader parent) {
+			super(parent);
+		}
+
+		public String getMarker() {
+			return this.marker;
+		}
+
+		public void setMarker(String marker) {
+			this.marker = marker;
 		}
 	}
 
